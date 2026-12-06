@@ -18,13 +18,20 @@ test("one sentence produces a single-platform contract; all 14 formats remain pa
   for (const { id } of contentTypes) {
     const r = request({ selectedTypes: [id] });
     assert.deepEqual(r.selectedTypes, [id]);
-    const result = parseGenerationOutput(JSON.stringify({ title: "Milestone", summary: "Giveaway draft", sections: [section(id)] }), r);
+    const raw = { title: "Milestone", summary: "Giveaway draft", sections: [section(id)] };
+    const result = parseGenerationOutput(JSON.stringify(raw), r);
     assert.equal(result.sections.length, 1);
     assert.equal(result.sections[0].type, id);
-    if(id==='platformHashtags'){
-      assert.ok(result.sections[0].items.length>0);
-      assert.doesNotMatch(result.sections[0].body,/\[CONFIRM:/);
-    }else assert.match(result.sections[0].body, /\[CONFIRM:/);
+    if (id === "platformHashtags") {
+      assert.deepEqual(result.sections[0].items, []);
+      assert.equal(result.sections[0].body, "No additional relevant hashtags could be established from this brief.");
+      const withCandidates = { ...raw, sections: [{ ...section(id), items: ["#Giveaway", "#Papercraft"] }] };
+      const tagged = parseGenerationOutput(JSON.stringify(withCandidates), r).sections[0];
+      assert.deepEqual(tagged.items, ["#Giveaway"]);
+      assert.equal(tagged.body, "");
+    } else {
+      assert.match(result.sections[0].body, /\[CONFIRM:/);
+    }
     assert.equal(result.source, source);
   }
   assert.equal(contentTypes.length, 14);

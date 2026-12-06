@@ -3,8 +3,8 @@ import { pageMetadata } from "@/lib/metadata";
 import Link from "next/link";
 
 export const metadata = pageMetadata({
-  title: "ContentOS Features | AI Social Content Workflow",
-  description: "See how ContentOS turns rough ideas into social drafts, adapts tone and formats, and helps you edit, preview, save and export content for your business.",
+  title: "ContentOS Features | AI Social Media Content Creation",
+  description: "Turn one idea into AI-assisted social media drafts, tailor tone to your brand, and edit and preview posts. Paid plans offer extra formats and exports.",
   path: "/features"
 });
 

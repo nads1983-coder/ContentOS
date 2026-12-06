@@ -55,9 +55,46 @@ export function promotionEvidence(value: string, request: GenerateRequest) {
 
 type Milestone = { amount: number; unit: string };
 const count = "(\\d[\\d,]*(?:\\.\\d+)?\\s*[km]?)\\s+(subscribers?|followers?|customers?|members?|sales|orders?)";
+const reachedMilestone = new RegExp(`^we(?:'ve)? (?:(?:has|have) )?(?:reached|hit|crossed|achieved) ${count}$`);
+const deniedMilestone = new RegExp(`^we(?:'ve)? (?:(?:(?:has|have|did) )?(?:not|never)|hasn't|haven't|didn't) (?:reach(?:ed)?|hit|cross(?:ed)?|achieve(?:d)?) ${count}$`);
+const milestoneCount = new RegExp(`^${count}$`);
+function reachedMilestoneInBrief(subject: string) {
+  const parts = subject.split(";");
+  if (parts.length > 2 || (parts[1] && !/^\s*announce (?:our |the |a )?giveaway(?: on (?:instagram|linkedin))?$/.test(parts[1]))) return null;
+  return parts[0].match(reachedMilestone);
+}
+
 function quantity(match: RegExpMatchArray): Milestone {
   const n = match[1].replace(/[\s,]/g, "");
   return { amount: parseFloat(n) * (n.endsWith("k") ? 1000 : n.endsWith("m") ? 1000000 : 1), unit: match[2].replace(/s$/, "") };
+}
+
+export function hasMilestoneHashtagEvidence(text: string, request: GenerateRequest) {
+  const candidate = text.match(milestoneCount);
+  if (!candidate) return false;
+  const expected = quantity(candidate);
+  let supported = false;
+  let hasEarlierMilestone = false;
+  for (const fact of sourceEvidence(request)) {
+    if (fact.source !== "brief") continue;
+    const correction = fact.subject.match(/^correction:\s*(.+)$/);
+    const subject = correction ? subjectText(correction[1], request) : fact.subject;
+    const withdrawn = subject.match(deniedMilestone);
+    const affirmed = reachedMilestoneInBrief(subject) ?? (correction && hasEarlierMilestone ? subject.match(milestoneCount) : null);
+    const match = withdrawn ?? affirmed;
+    if (!match) continue;
+    const actual = quantity(match);
+    if (actual.unit !== expected.unit) continue;
+    // A denial withdraws its count. A replacement count supersedes earlier
+    // milestones for the same unit, leaving other units untouched.
+    if (withdrawn) {
+      if (actual.amount === expected.amount) supported = false;
+    } else {
+      hasEarlierMilestone = true;
+      if (correction || actual.amount === expected.amount) supported = actual.amount === expected.amount;
+    }
+  }
+  return supported;
 }
 
 // Match complete relationships, not bags of allowed words. Extra scope, dates,
@@ -94,9 +131,7 @@ export function milestoneEvidence(text: string, field: string, request: Generate
   const expected = quantity(matched);
   return source.find(s => {
     if (s.source !== "brief") return false;
-    const parts = s.subject.split(";");
-    if (parts.length > 2 || (parts[1] && !/^\s*announce (?:our |the |a )?giveaway(?: on (?:instagram|linkedin))?$/.test(parts[1]))) return false;
-    const fact = parts[0].match(new RegExp(`^we(?:'ve)? (?:(?:has|have) )?(?:reached|hit|crossed|achieved) ${count}$`));
+    const fact = reachedMilestoneInBrief(s.subject);
     if (!fact) return false;
     const actual = quantity(fact);
     return actual.amount === expected.amount && actual.unit === expected.unit;

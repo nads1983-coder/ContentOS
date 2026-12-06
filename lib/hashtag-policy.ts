@@ -1,5 +1,6 @@
 import type { GenerateRequest, GeneratedSection } from "@/types/content";
 import { brandContextScope } from "@/lib/brand-context";
+import { hasMilestoneHashtagEvidence } from "@/lib/claim-evidence";
 import { conceptualHashtags, hashtagMaximums } from "@/lib/hashtag-context";
 import { socialHashtag } from "@/lib/post-format";
 import { groundedTopicHashtags } from "@/lib/hashtag-topic";
@@ -86,13 +87,25 @@ export function buildHashtagPolicy(request: HashtagRequest, captionText: string[
   // Preserve explicitly requested tags, but reject numerical and grammatical fragments.
   const explicitKeys = new Set([...explicit].map(hashtagKey));
   const weakTags = new Set(["business", "career", "ownbusiness", "strongcustomer", "proud", "starting", "finallystarting", "myself", "worried", "thinking", "samejob"]);
-  const fragment = (tag: string) => {
+  const fragment = (tag: string, key: string) => {
     const parts = tag.replace(/^#/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[_\s]+/).filter(Boolean);
-    return weakTags.has(hashtagKey(tag)) || /\d/.test(tag) || /againafter/i.test(hashtagKey(tag)) || parts.some(part => /^(?:after|again|before|because|but|the|and|or|same|about|with|without|from|into|for|in|of|to|my|myself|been|takes)$/.test(part));
+    return weakTags.has(key) || /againafter/.test(key) || parts.some(part => /^(?:after|again|before|because|but|the|and|or|same|about|with|without|from|into|for|in|of|to|my|myself|been|takes)$/.test(part));
   };
   const trustedThemes = new Set([...concepts, ...Object.values(socialThemes).flat().map(tag => `#${tag}`)].map(hashtagKey));
-  const accepts = (tag: string) => enabled && (explicitKeys.has(hashtagKey(tag)) || trustedThemes.has(hashtagKey(tag)) || !fragment(tag)) && !generic.has(hashtagKey(tag)) && (allowed.has(hashtagKey(tag)) || grounded.accepts(tag)) && !denied.has(hashtagKey(tag)) &&
-    (scope.identity || !request.brandName || hashtagKey(tag) !== hashtagKey(request.brandName));
+  const accepts = (tag: string) => {
+    const key = hashtagKey(tag);
+    if (!enabled || generic.has(key) || denied.has(key) ||
+        (!scope.identity && request.brandName && key === hashtagKey(request.brandName))) return false;
+    if (!explicitKeys.has(key) && !trustedThemes.has(key)) {
+      if (/\d/.test(key)) {
+        // A complete numeric tag needs a matching, confirmed milestone in the brief.
+        const count = key.match(/^([1-9]\d*)([a-z]+)$/);
+        return Boolean(count && allowed.has(key) && hasMilestoneHashtagEvidence(`${count[1]} ${count[2]}`, request));
+      }
+      if (fragment(tag, key)) return false;
+    }
+    return allowed.has(key) || grounded.accepts(tag);
+  };
   const suggestions = (platform: HashtagPlatform) => [...new Set([
     ...(socialTopic && platforms.includes(platform) ? socialThemes[platform].map(tag => `#${tag}`) : []), ...concepts, ...explicit
   ])].filter(accepts);

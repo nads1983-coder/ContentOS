@@ -16,7 +16,7 @@ test("exact captured retest keeps its factual hook, removes unsupported niche an
   const before = JSON.stringify(captured);
   const result = parse(before, request());
   const section = result.sections[0];
-  assert.deepEqual(section.items, ["#independentmakers", "#northbankpaper", "#1000subscribers", "#Subscribers", "#Giveaway"]);
+  assert.deepEqual(section.items, ["#independentmakers", "#northbankpaper", "#1000subscribers"]);
   assert.ok(section.body.startsWith("Hit a big milestone: 1,000 subscribers on Northbank Paper!"));
   assert.ok(!section.body.includes("creative journey deserves"));
   assert.ok(!section.body.includes("crafting what matters"));
@@ -31,7 +31,7 @@ test("quality processing cannot hide the attic failure or a fabricated tag-linke
 });
 
 test("brand name alone and newly generated prose do not establish a niche", () => {
-  assert.deepEqual(check(["#papercraft", "#paper", "#northbankpaper"]).items, ["#northbankpaper", "#Subscribers", "#Giveaway"]);
+  assert.deepEqual(check(["#papercraft", "#paper", "#northbankpaper"]).items, ["#northbankpaper"]);
   assert.ok(check(["#paper"], { source: "Northbank Paper sells paper." }).items.includes("#paper"));
   for (const s of [check(["#papercraft"], {}, "Paper craft is a creative way to explore new ideas."),check(["#papercraft"], { brandName: "Papercraft" }),check(["#papercraft"], { offer: "Papercraft supplies" })]) assert.doesNotMatch(s.items.join(' '),/#paper(?:craft)?\b/i);
   for (const extra of [{ source: "Share our papercraft ideas on Instagram." }, { audience: "Papercraft enthusiasts" }]) {
@@ -40,7 +40,7 @@ test("brand name alone and newly generated prose do not establish a niche", () =
 });
 
 test("explicit hashtag preferences and current overrides are respected", () => {
-  assert.deepEqual(check(["#papercraft"], { writingStyle: "Use #papercraft." }).items, ["#Subscribers", "#Giveaway"]);
+  assert.deepEqual(check(["#papercraft"], { writingStyle: "Use #papercraft." }).items, []);
   assert.deepEqual(check(["#northbankpaper"], { source: "A milestone update. No hashtags." }).items, []);
   assert.deepEqual(check(["#northbankpaper"], { writingStyle: "No hashtags." }).items, []);
   assert.deepEqual(check(["#northbankpaper"], { writingStyle: "No hashtags.", source: "Use #northbankpaper for our milestone." }).items, ["#northbankpaper"]);
@@ -48,10 +48,20 @@ test("explicit hashtag preferences and current overrides are respected", () => {
   assert.deepEqual(check(["#northbankpaper"], { source: "Omit #northbankpaper for this post." }).items, []);
 });
 
-test("Unicode, compound audience phrases, numbers and explicit tags remain usable", () => {
+test("Unicode, compound audience phrases and confirmed numeric milestones remain usable", () => {
   assert.deepEqual(check(["#IndependentMakers", "#independent_makers", "#1000Subscribers", "#NorthbankPaper"]).items,
-    ["#IndependentMakers", "#1000Subscribers", "#NorthbankPaper", "#Subscribers", "#Giveaway"]);
+    ["#IndependentMakers", "#1000Subscribers", "#NorthbankPaper"]);
   assert.deepEqual(check(["#café", "#手作り"], { source: "Write about café and 手作り." }).items, ["#café", "#手作り"]);
+  const candidates = ["#1000Subscribers", "#2000Subscribers", "#1000Customers", "#1000"];
+  assert.deepEqual(check(candidates).items, ["#1000Subscribers"]);
+  for (const source of [
+    "Northbank Paper hopes to reach 1,000 subscribers.",
+    "Northbank Paper has not reached 1,000 subscribers.",
+    "Another Brand reached 1,000 subscribers.",
+    "Northbank Paper reached 1,000 subscribers. Avoid #1000Subscribers."
+  ]) {
+    assert.deepEqual(check(candidates, { source }, "Thank you for reading.").items, [], source);
+  }
 });
 
 test("hashtag cleanup preserves URL fragments and non-tag identifiers", () => {
@@ -59,9 +69,36 @@ test("hashtag cleanup preserves URL fragments and non-tag identifiers", () => {
   assert.equal(quality(output(body, ["#papercraft"]), request()).sections[0].body, body);
 });
 
+test("numeric milestone hashtags follow corrections to the same milestone", () => {
+  const cases = [
+    ["We reached 1,000 subscribers. Correction: we have not reached 1,000 subscribers", []],
+    ["We reached 1,000 subscribers.", ["#1000Subscribers"]],
+    ["We reached 1,000 subscribers. Correction: we reached 900 subscribers.", ["#900Subscribers"]],
+    ["We reached 1,000 subscribers. Correction: 900 subscribers.", ["#900Subscribers"]],
+    ["We reached 1,000 subscribers. Correction: we have not reached 900 subscribers.", ["#1000Subscribers"]],
+    ["We reached 1,000 subscribers. Correction: we reached 50 orders.", ["#1000Subscribers", "#50Orders"]],
+    ["We reached 1,000 subscribers. Correction: the next meeting is on Monday.", ["#1000Subscribers"]]
+  ];
+  for (const [source, items] of cases) {
+    const section = check(["#1000Subscribers", "#900Subscribers", "#50Orders"], { source }, "Thank you for reading.");
+    assert.deepEqual(section.items, items, source);
+    assert.deepEqual(section.review, { status: "ready_to_review", notes: [] }, source);
+  }
+});
+
+test("dropping a withdrawn milestone keeps any remaining confirmation visible", () => {
+  const source = "We reached 1,000 subscribers. Correction: we have not reached 1,000 subscribers";
+  const body = "Thank you for reading.\n\n[CONFIRM: date of the next update]";
+  const section = check(["#1000Subscribers"], { source }, body);
+  assert.deepEqual(section.items, []);
+  assert.equal(section.body, body);
+  assert.equal(section.review.status, "needs_confirmation");
+  assert.match(section.review.notes.join(" "), /Complete the labelled confirmation details/);
+});
+
 test("deduplication spans caption and tags but does not delete independent platform sets or plain labels", () => {
   const section = check(["#northbankpaper", "#independentmakers", "Hook:"], {}, "One thousand subscribers: a moment to celebrate with #northbankpaper.");
-  assert.deepEqual(section.items, ["Hook:", "#northbankpaper", "#independentmakers", "#Subscribers", "#Giveaway"]);
+  assert.deepEqual(section.items, ["Hook:", "#northbankpaper", "#independentmakers"]);
   assert.doesNotMatch(section.body, /#northbankpaper/);
   const pack = quality(output("", ["Instagram: #northbankpaper #northbankpaper", "LinkedIn: #northbankpaper", "Facebook: #papercraft"], "platformHashtags"), request());
   assert.deepEqual(pack.sections[0].items, ["Instagram: #northbankpaper", "LinkedIn: #northbankpaper"]);
