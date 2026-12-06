@@ -25,16 +25,15 @@ test("caption copy removes exact repetition and duplicate CTA, retaining distinc
 test("server output, workspace round-trip, clipboard transport and export retain identical LF spacing", async () => {
   const result = parse(section());
   const restored = parseWorkspaceGeneration(JSON.parse(JSON.stringify(result)));
-  const completed = expected + " #PlanningIdeas";
-  assert.equal(copy.buildSectionCopyText(restored.sections[0]), completed);
-  assert.equal(copy.buildGenerationCopyText(restored), completed);
+  assert.equal(copy.buildSectionCopyText(restored.sections[0]), expected);
+  assert.equal(copy.buildGenerationCopyText(restored), expected);
   assert.equal(plainPostText(expected), expected, "formatter preserves copied spacing");
   let written;
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async value => { written = value; } } } });
   try { await copy.copyPlainText(copy.buildSectionCopyText(restored.sections[0])); }
   finally { if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor); else delete globalThis.navigator; }
-  assert.equal(written, completed);
+  assert.equal(written, expected);
 });
 
 test("short real captions never become source instructions, and literal identifiers survive formatting", () => {
@@ -62,18 +61,18 @@ test("all post platforms group tags; explicit separate-line request survives gen
   }
   const result = parse(section(), { source: "Share planning ideas. Use one hashtag per line." });
   assert.equal(result.sections[0].hashtagLayout, "lines");
-  assert.ok(copy.buildSectionCopyText(parseWorkspaceGeneration(result).sections[0]).endsWith("#Planning\n#Ideas\n#PlanningIdeas"));
+  assert.equal(copy.buildSectionCopyText(parseWorkspaceGeneration(result).sections[0]), expected.replace("#Planning #Ideas", "#Planning\n#Ideas"));
   const override = parse(section(), { writingStyle: "Use one hashtag per line.", source: "Share planning ideas. Put hashtags on one line." });
   assert.equal(override.sections[0].hashtagLayout, "inline");
 });
 
 test("default hashtag limits do not add filler or drop meaningful text accompanying a tag", () => {
-  const items = Array.from({ length: 10 }, (_, i) => `#Topic${i}`);
-  const source = "Share these topics: " + items.map(s => s.slice(1)).join(" ");
-  const result = parse(section({ items }), { source });
-  assert.equal(result.sections[0].items.length, 5);
-  assert.equal(parse(section({ items }), { source: source + ". Include 10 hashtags." }).sections[0].items.length, 10);
-  assert.equal(parse(section({ items }), { source: source + ". Include only 2 hashtags.", writingStyle: "Use 8 hashtags." }).sections[0].items.length, 2);
+  const topics = ["Notebooks", "Calendars", "Journals", "Markers", "Sketchbooks", "Pencils", "Binders", "Folders", "Planners", "Stickers"];
+  const items = topics.map(topic => `#${topic}`);
+  const source = `Share these topics: ${topics.join(", ")}.`;
+  assert.deepEqual(parse(section({ items }), { source }).sections[0].items, items.slice(0, 5));
+  assert.deepEqual(parse(section({ items }), { source: source + " Include 10 hashtags." }).sections[0].items, items);
+  assert.deepEqual(parse(section({ items }), { source: source + " Include only 2 hashtags.", writingStyle: "Use 8 hashtags." }).sections[0].items, items.slice(0, 2));
   assert.match(copy.buildSectionCopyText(section({ items: ["A small note about #Planning."] })), /A small note about/);
 });
 
